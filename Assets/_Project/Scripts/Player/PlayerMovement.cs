@@ -39,8 +39,9 @@ namespace ThereIsNoGhostHere.Player
 
         private float _verticalVelocity;
         private float _lastInputTime;
+
         private Vector2 _serverMoveInput;
-        private float _serverLookX;
+        private float _serverPendingLookX;
         private bool _serverCrouchHeld;
 
         private readonly NetworkVariable<bool> _isCrouching =
@@ -58,12 +59,13 @@ namespace ThereIsNoGhostHere.Player
             _input = GetComponent<PlayerInputReader>();
             _look = GetComponent<PlayerLook>();
         }
+
         public override void OnNetworkSpawn()
         {
             Debug.Log(
                 $"Player spawned | OwnerClientId: {OwnerClientId} | LocalClientId: {NetworkManager.LocalClientId} | IsOwner: {IsOwner} | IsServer: {IsServer}"
             );
-            
+
             bool isLocalPlayer = IsOwner;
 
             if (_input != null)
@@ -74,7 +76,9 @@ namespace ThereIsNoGhostHere.Player
 
             if (cameraTransform != null)
             {
-                Camera playerCamera = cameraTransform.GetComponent<Camera>();
+                Camera playerCamera =
+                    cameraTransform.GetComponent<Camera>();
+
                 AudioListener listener =
                     cameraTransform.GetComponent<AudioListener>();
 
@@ -88,6 +92,7 @@ namespace ThereIsNoGhostHere.Player
             if (IsServer)
             {
                 _lastInputTime = Time.time;
+                _serverPendingLookX = 0f;
             }
         }
 
@@ -114,6 +119,12 @@ namespace ThereIsNoGhostHere.Player
             SubmitInputRpc(move, lookX, crouchHeld);
         }
 
+        private static bool IsFinite(float value)
+        {
+            return !float.IsNaN(value) &&
+                   !float.IsInfinity(value);
+        }
+
         [Rpc(
             SendTo.Server,
             Delivery = RpcDelivery.Unreliable,
@@ -128,8 +139,22 @@ namespace ThereIsNoGhostHere.Player
             if (rpcParams.Receive.SenderClientId != OwnerClientId)
                 return;
 
-            _serverMoveInput = Vector2.ClampMagnitude(move, 1f);
-            _serverLookX = Mathf.Clamp(lookX, -100f, 100f);
+            if (!IsFinite(move.x) ||
+                !IsFinite(move.y) ||
+                !IsFinite(lookX))
+            {
+                return;
+            }
+
+            move.x = Mathf.Clamp(move.x, -1f, 1f);
+            move.y = Mathf.Clamp(move.y, -1f, 1f);
+
+            _serverMoveInput =
+                Vector2.ClampMagnitude(move, 1f);
+
+            _serverPendingLookX +=
+                Mathf.Clamp(lookX, -100f, 100f);
+
             _serverCrouchHeld = crouchHeld;
             _lastInputTime = Time.time;
         }
@@ -139,14 +164,17 @@ namespace ThereIsNoGhostHere.Player
             if (Time.time - _lastInputTime > inputTimeout)
             {
                 _serverMoveInput = Vector2.zero;
-                _serverLookX = 0f;
+                _serverPendingLookX = 0f;
                 _serverCrouchHeld = false;
             }
 
             UpdateServerCrouchState();
 
+            float lookX = _serverPendingLookX;
+            _serverPendingLookX = 0f;
+
             transform.Rotate(
-                Vector3.up * (_serverLookX * lookSensitivity)
+                Vector3.up * (lookX * lookSensitivity)
             );
 
             Vector3 direction =
@@ -157,15 +185,20 @@ namespace ThereIsNoGhostHere.Player
                 ? crouchSpeed
                 : walkSpeed;
 
-            if (_controller.isGrounded && _verticalVelocity < 0f)
+            if (_controller.isGrounded &&
+                _verticalVelocity < 0f)
+            {
                 _verticalVelocity = -2f;
+            }
 
             _verticalVelocity += gravity * Time.deltaTime;
 
             Vector3 velocity = direction * speed;
             velocity.y = _verticalVelocity;
 
-            _controller.Move(velocity * Time.deltaTime);
+            _controller.Move(
+                velocity * Time.deltaTime
+            );
         }
 
         private void UpdateServerCrouchState()
@@ -189,7 +222,8 @@ namespace ThereIsNoGhostHere.Player
                 transform.position +
                 Vector3.up * (_controller.height - radius);
 
-            float distance = standingHeight - _controller.height;
+            float distance =
+                standingHeight - _controller.height;
 
             if (distance <= 0.01f)
                 return true;
@@ -211,7 +245,8 @@ namespace ThereIsNoGhostHere.Player
                 ? crouchingHeight
                 : standingHeight;
 
-            float t = crouchTransitionSpeed * Time.deltaTime;
+            float t =
+                crouchTransitionSpeed * Time.deltaTime;
 
             _controller.height = Mathf.Lerp(
                 _controller.height,
@@ -219,23 +254,32 @@ namespace ThereIsNoGhostHere.Player
                 t
             );
 
-            _controller.center =
-                new Vector3(0f, _controller.height * 0.5f, 0f);
+            _controller.center = new Vector3(
+                0f,
+                _controller.height * 0.5f,
+                0f
+            );
 
-            if (cameraTransform != null && IsOwner)
+            // Phase 3.4:
+            // Update camera height for both owner and server.
+            if (cameraTransform != null &&
+                (IsOwner || IsServer))
             {
                 float targetCameraY = _isCrouching.Value
                     ? crouchingCameraY
                     : standingCameraY;
 
-                Vector3 cameraPosition = cameraTransform.localPosition;
+                Vector3 cameraPosition =
+                    cameraTransform.localPosition;
+
                 cameraPosition.y = Mathf.Lerp(
                     cameraPosition.y,
                     targetCameraY,
                     t
                 );
 
-                cameraTransform.localPosition = cameraPosition;
+                cameraTransform.localPosition =
+                    cameraPosition;
             }
         }
     }

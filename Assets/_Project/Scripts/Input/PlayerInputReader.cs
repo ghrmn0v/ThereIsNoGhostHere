@@ -10,29 +10,95 @@ namespace ThereIsNoGhostHere.Input
 
         private InputActionAsset _runtimeControls;
         private InputActionMap _playerMap;
+
         private InputAction _move;
         private InputAction _look;
         private InputAction _crouch;
 
-        public Vector2 Move => _move.ReadValue<Vector2>();
-        public Vector2 Look => _look.ReadValue<Vector2>();
-        public bool CrouchHeld => _crouch.IsPressed();
+        private InputAction _interactPress;
+        private InputAction _interactHold;
+
+        private int _cursorLockFrame = -1;
+
+        public bool GameplayInputEnabled =>
+            isActiveAndEnabled &&
+            Cursor.lockState == CursorLockMode.Locked &&
+            Time.frameCount != _cursorLockFrame &&
+            !CursorUnlockPressed;
+
+        public Vector2 Move =>
+            GameplayInputEnabled
+                ? _move.ReadValue<Vector2>()
+                : Vector2.zero;
+
+        public Vector2 Look =>
+            GameplayInputEnabled
+                ? _look.ReadValue<Vector2>()
+                : Vector2.zero;
+
+        public bool CrouchHeld =>
+            GameplayInputEnabled &&
+            _crouch.IsPressed();
+
+        public bool InteractPressed =>
+            GameplayInputEnabled &&
+            _interactPress.WasPressedThisFrame();
+
+        public bool InteractHeld =>
+            GameplayInputEnabled &&
+            _interactHold.IsPressed();
+
+        public bool InteractReleased =>
+            GameplayInputEnabled &&
+            _interactHold.WasReleasedThisFrame();
+
+        public bool CursorUnlockPressed =>
+            isActiveAndEnabled &&
+            Keyboard.current != null &&
+            Keyboard.current.escapeKey.wasPressedThisFrame;
+
+        public bool CursorLockPressed =>
+            isActiveAndEnabled &&
+            Mouse.current != null &&
+            Mouse.current.leftButton.wasPressedThisFrame;
+
+        public Vector2 MousePosition =>
+            Mouse.current != null
+                ? Mouse.current.position.ReadValue()
+                : Vector2.zero;
+
+        public void NotifyCursorLocked()
+        {
+            _cursorLockFrame = Time.frameCount;
+        }
 
         private void Awake()
         {
             if (controls == null)
             {
-                Debug.LogError("PlayerInputReader: Controls asset is not assigned.", this);
+                Debug.LogError(
+                    "PlayerInputReader: Controls asset is not assigned.",
+                    this
+                );
+
                 enabled = false;
                 return;
             }
 
             _runtimeControls = Instantiate(controls);
 
-            _playerMap = _runtimeControls.FindActionMap("Player", true);
+            _playerMap =
+                _runtimeControls.FindActionMap("Player", true);
+
             _move = _playerMap.FindAction("Move", true);
             _look = _playerMap.FindAction("Look", true);
             _crouch = _playerMap.FindAction("Crouch", true);
+
+            _interactPress =
+                _playerMap.FindAction("InteractPress", true);
+
+            _interactHold =
+                _playerMap.FindAction("InteractHold", true);
         }
 
         private void OnEnable()

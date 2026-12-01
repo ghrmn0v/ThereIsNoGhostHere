@@ -1,7 +1,7 @@
 
 using UnityEngine;
-using UnityEngine.InputSystem;
 using ThereIsNoGhostHere.Input;
+using ThereIsNoGhostHere.Networking;
 
 namespace ThereIsNoGhostHere.Player
 {
@@ -13,7 +13,11 @@ namespace ThereIsNoGhostHere.Player
         [SerializeField] private float maxPitch = 85f;
 
         private PlayerInputReader _input;
+        private NetworkBootstrapUI _networkUI;
         private float _pitch;
+
+        public float Pitch => _pitch;
+        public float MaxPitch => maxPitch;
 
         private void Awake()
         {
@@ -22,6 +26,9 @@ namespace ThereIsNoGhostHere.Player
 
         private void Start()
         {
+            _networkUI =
+                FindFirstObjectByType<NetworkBootstrapUI>();
+
             SetCursorLocked(true);
         }
 
@@ -29,7 +36,7 @@ namespace ThereIsNoGhostHere.Player
         {
             HandleCursorToggle();
 
-            if (Cursor.lockState != CursorLockMode.Locked)
+            if (!_input.GameplayInputEnabled)
                 return;
 
             float lookY = _input.Look.y * sensitivity;
@@ -46,23 +53,35 @@ namespace ThereIsNoGhostHere.Player
 
         private void HandleCursorToggle()
         {
-            if (Keyboard.current != null &&
-                Keyboard.current.escapeKey.wasPressedThisFrame)
+            if (_input.CursorUnlockPressed)
             {
                 SetCursorLocked(false);
             }
             else if (
-                Mouse.current != null &&
-                Mouse.current.leftButton.wasPressedThisFrame &&
+                _input.CursorLockPressed &&
                 Cursor.lockState != CursorLockMode.Locked
             )
             {
+                if (IsPointerOverNetworkUI())
+                    return;
+
                 SetCursorLocked(true);
             }
         }
 
-        private static void SetCursorLocked(bool locked)
+        private bool IsPointerOverNetworkUI()
         {
+            return _networkUI != null &&
+                   _networkUI.ContainsScreenPoint(
+                       _input.MousePosition
+                   );
+        }
+
+        private void SetCursorLocked(bool locked)
+        {
+            if (locked)
+                _input.NotifyCursorLocked();
+
             Cursor.lockState = locked
                 ? CursorLockMode.Locked
                 : CursorLockMode.None;

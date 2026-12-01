@@ -117,7 +117,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 485889636194089815}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.00052441854, y: 0.99374485, z: -0.1115757, w: -0.0046697976}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 1.6, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -243,6 +243,9 @@ GameObject:
   - component: {fileID: 8157727661689425980}
   - component: {fileID: 6697519951879157315}
   - component: {fileID: 7398093509342428879}
+  - component: {fileID: 4364696997327529278}
+  - component: {fileID: 8325382679350156167}
+  - component: {fileID: 427266565484187311}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -436,3 +439,50 @@ MonoBehaviour:
   - {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
   - {r: 0, g: 1, b: 0, a: 1}
   - {r: 1, g: 0, b: 1, a: 1}
+--- !u!114 &4364696997327529278
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 601c333859fcf6b43a51792b08824d0b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Player.PlayerInteractor
+  ShowTopMostFoldoutHeaderGroup: 1
+  cameraTransform: {fileID: 8299992295534109708}
+  interactionDistance: 2.5
+  raycastMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  requestCooldown: 0.15
+  drawDebugRay: 0
+  logServerValidation: 0
+--- !u!114 &8325382679350156167
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e4eeaeef6d5939845a10feff544b7442, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Player.PlayerStateController
+  ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &427266565484187311
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 77c289b81345c5b47a9143edc27cacf2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Player.PlayerRoleController
+  ShowTopMostFoldoutHeaderGroup: 1
