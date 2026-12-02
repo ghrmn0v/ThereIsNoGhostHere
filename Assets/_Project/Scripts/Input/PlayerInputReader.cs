@@ -17,6 +17,7 @@ namespace ThereIsNoGhostHere.Input
 
         private InputAction _interactPress;
         private InputAction _interactHold;
+        private InputAction _throwInventory;
 
         private int _cursorLockFrame = -1;
 
@@ -43,6 +44,10 @@ namespace ThereIsNoGhostHere.Input
         public bool InteractPressed =>
             GameplayInputEnabled &&
             _interactPress.WasPressedThisFrame();
+
+        public bool ThrowInventoryPressed =>
+            GameplayInputEnabled &&
+            _throwInventory.WasPressedThisFrame();
 
         public bool InteractHeld =>
             GameplayInputEnabled &&
@@ -99,6 +104,7 @@ namespace ThereIsNoGhostHere.Input
 
             _interactHold =
                 _playerMap.FindAction("InteractHold", true);
+            _throwInventory = _playerMap.FindAction("ThrowInventory", true);
         }
 
         private void OnEnable()
