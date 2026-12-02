@@ -246,6 +246,7 @@ GameObject:
   - component: {fileID: 4364696997327529278}
   - component: {fileID: 8325382679350156167}
   - component: {fileID: 427266565484187311}
+  - component: {fileID: 3283453968824091260}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -485,4 +486,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 77c289b81345c5b47a9143edc27cacf2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Player.PlayerRoleController
+  ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &3283453968824091260
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5845b5808211e544fa5e3890c20e2562, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Items.PlayerItemStorage
   ShowTopMostFoldoutHeaderGroup: 1
