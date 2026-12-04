@@ -65,7 +65,11 @@
                     "interactions": "",
                     "initialStateCheck": false,
                     "priority": 0
-                }
+                },
+                {"name":"SelectPocket1","type":"Button","id":"69d61031-fc01-4902-aa27-0bc90c8a9150","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"SelectPocket2","type":"Button","id":"89eea289-2f48-4ca7-ba22-1e4731b30444","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"SelectPocket3","type":"Button","id":"6d19fdb1-3921-4222-9982-e948d2923cba","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"ThrowPocketItem","type":"Button","id":"e004e52e-fddf-4170-948a-15d0880adc46","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0}
             ],
             "bindings": [
                 {
@@ -177,7 +181,11 @@
                     "action": "ThrowInventory",
                     "isComposite": false,
                     "isPartOfComposite": false
-                }
+                },
+                {"name":"","id":"1e26eebe-63c0-41c8-909c-d101c56f262a","path":"<Keyboard>/1","interactions":"","processors":"","groups":"","action":"SelectPocket1","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"0127ea29-c28c-4d3a-8c15-fa60bfd7963c","path":"<Keyboard>/2","interactions":"","processors":"","groups":"","action":"SelectPocket2","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"fca87271-0613-47ca-9e0f-4bc98fc12f17","path":"<Keyboard>/3","interactions":"","processors":"","groups":"","action":"SelectPocket3","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"9b68c3f8-64f7-4885-9a4f-4bba2d940afa","path":"<Keyboard>/q","interactions":"","processors":"","groups":"","action":"ThrowPocketItem","isComposite":false,"isPartOfComposite":false}
             ]
         }
     ],

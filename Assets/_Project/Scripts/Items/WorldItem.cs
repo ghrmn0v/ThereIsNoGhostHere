@@ -20,6 +20,7 @@ namespace ThereIsNoGhostHere.Items
         [SerializeField, Min(0f)] private float throwSpeed = 5f;
         [SerializeField, Min(0f)] private float upwardBoost = 1f;
 
+        private ItemWorldVisual worldVisual;
         private Rigidbody body;
         private NetworkTransform networkTransform;
 
@@ -54,6 +55,7 @@ namespace ThereIsNoGhostHere.Items
 
         private void Awake()
         {
+            worldVisual = GetComponent<ItemWorldVisual>();
             body = GetComponent<Rigidbody>();
             networkTransform = GetComponent<NetworkTransform>();
         }
@@ -338,6 +340,8 @@ namespace ThereIsNoGhostHere.Items
         private void ApplyWorldPresentation()
         {
             bool visible = !IsCarried;
+            if (worldVisual != null)
+                worldVisual.SetWorldVisible(itemData, visible);
 
             if (worldRenderer != null)
                 worldRenderer.enabled = visible;

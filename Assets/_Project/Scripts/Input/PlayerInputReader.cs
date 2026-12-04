@@ -18,6 +18,10 @@ namespace ThereIsNoGhostHere.Input
         private InputAction _interactPress;
         private InputAction _interactHold;
         private InputAction _throwInventory;
+        private InputAction _selectPocket1;
+        private InputAction _selectPocket2;
+        private InputAction _selectPocket3;
+        private InputAction _throwPocketItem;
 
         private int _cursorLockFrame = -1;
 
@@ -48,6 +52,11 @@ namespace ThereIsNoGhostHere.Input
         public bool ThrowInventoryPressed =>
             GameplayInputEnabled &&
             _throwInventory.WasPressedThisFrame();
+
+        public bool SelectPocket1Pressed => GameplayInputEnabled && _selectPocket1.WasPressedThisFrame();
+        public bool SelectPocket2Pressed => GameplayInputEnabled && _selectPocket2.WasPressedThisFrame();
+        public bool SelectPocket3Pressed => GameplayInputEnabled && _selectPocket3.WasPressedThisFrame();
+        public bool ThrowPocketItemPressed => GameplayInputEnabled && _throwPocketItem.WasPressedThisFrame();
 
         public bool InteractHeld =>
             GameplayInputEnabled &&
@@ -105,6 +114,10 @@ namespace ThereIsNoGhostHere.Input
             _interactHold =
                 _playerMap.FindAction("InteractHold", true);
             _throwInventory = _playerMap.FindAction("ThrowInventory", true);
+            _selectPocket1 = _playerMap.FindAction("SelectPocket1", true);
+            _selectPocket2 = _playerMap.FindAction("SelectPocket2", true);
+            _selectPocket3 = _playerMap.FindAction("SelectPocket3", true);
+            _throwPocketItem = _playerMap.FindAction("ThrowPocketItem", true);
         }
 
         private void OnEnable()
