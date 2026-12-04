@@ -72,6 +72,7 @@ namespace ThereIsNoGhostHere.Items
                 pocketItems.Clear();
                 for (int i = 0; i < Mathf.Max(1, pocketCapacity); i++)
                     pocketItems.Add(EmptySlot);
+                state.StateChanged += OnPlayerStateChanged;
             }
             inventoryItem.OnValueChanged += OnInventoryChanged;
             UpdateHeldPresentation();
@@ -95,9 +96,48 @@ namespace ThereIsNoGhostHere.Items
 
         public override void OnNetworkDespawn()
         {
+            if (state != null)
+                state.StateChanged -= OnPlayerStateChanged;
             inventoryItem.OnValueChanged -= OnInventoryChanged;
             UpdateHeldPresentation();
             base.OnNetworkDespawn();
+        }
+
+        private void OnPlayerStateChanged(PlayerState previous, PlayerState current)
+        {
+            if (!IsServer || !IsSpawned || NetworkManager.ShutdownInProgress ||
+                previous == current || current == PlayerState.Alive)
+                return;
+
+            Physics.SyncTransforms();
+            Vector3 feet = transform.position;
+            if (TryGetComponent<CharacterController>(out var controller) && controller.enabled)
+                feet.y = controller.bounds.min.y;
+
+            if (HasInventoryItem && TryDropItem(InventoryItem, feet, "Inventory"))
+                inventoryItem.Value = EmptySlot;
+
+            if (current != PlayerState.Dead)
+                return;
+
+            for (int i = 0; i < pocketItems.Count; i++)
+            {
+                if (HasPocketItem(i) && TryDropItem(GetPocketItem(i), feet, $"Pocket {i + 1}"))
+                    pocketItems[i] = EmptySlot;
+            }
+        }
+
+        private bool TryDropItem(WorldItem item, Vector3 feet, string slot)
+        {
+            if (item != null && item.TryDropNear(NetworkObject, feet))
+            {
+                // Make the newly enabled collider visible to the next slot's placement query.
+                Physics.SyncTransforms();
+                return true;
+            }
+
+            Debug.LogError($"[ItemDrop] Failed to release {slot} for player {OwnerClientId}. Slot retained.", this);
+            return false;
         }
 
         private void Update()

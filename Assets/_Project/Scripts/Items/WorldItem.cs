@@ -288,6 +288,86 @@ namespace ThereIsNoGhostHere.Items
             return false;
         }
 
+        internal bool TryDropNear(NetworkObject player, Vector3 feet)
+        {
+            if (!CanRelease(player) || !player.IsSpawned || NetworkManager.ShutdownInProgress ||
+                OwnerClientId != Unity.Netcode.NetworkManager.ServerClientId || pickupCollider == null)
+                return false;
+
+            Vector3 halfSize = Vector3.Scale(pickupCollider.size, pickupCollider.transform.lossyScale) * 0.5f;
+            Vector3 localCenter = Quaternion.Inverse(transform.rotation) *
+                (pickupCollider.transform.TransformPoint(pickupCollider.center) - transform.position);
+            Quaternion localBoxRotation = Quaternion.Inverse(transform.rotation) * pickupCollider.transform.rotation;
+            Quaternion dropRotation = Quaternion.Euler(0f, player.transform.eulerAngles.y, 0f);
+            Quaternion boxRotation = dropRotation * localBoxRotation;
+            Vector3 centerOffset = dropRotation * localCenter;
+
+            // Three rings keep the search bounded and leave room for multiple released items.
+            for (int ring = 0; ring < 3; ring++)
+            {
+                float radius = 0.65f + ring * 0.4f;
+                for (int step = 0; step < 8; step++)
+                {
+                    float angle = (step + ring * 0.5f) * Mathf.PI / 4f;
+                    Vector3 offset = dropRotation *
+                        new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+                    if (!TryFindDropCenter(feet, offset, halfSize, boxRotation, out Vector3 center))
+                        continue;
+
+                    Release(center - centerOffset, dropRotation, Vector3.zero);
+                    return true;
+                }
+            }
+
+            if (!hasOriginalSpawnTransform)
+                return false;
+
+            Vector3 originalCenter = originalSpawnPosition + originalSpawnRotation * localCenter;
+            Quaternion originalBoxRotation = originalSpawnRotation * localBoxRotation;
+            // Lift the clearance check slightly to allow the existing floor contact.
+            if (Physics.CheckBox(originalCenter + Vector3.up * 0.012f, halfSize, originalBoxRotation,
+                    ~0, QueryTriggerInteraction.Ignore))
+                return false;
+
+            Debug.LogWarning($"[ItemDrop] No nearby placement for {name}. Restoring its original spawn.", this);
+            RecoverToSpawn(player);
+            return true;
+        }
+
+        private static bool TryFindDropCenter(Vector3 feet, Vector3 offset, Vector3 halfSize,
+            Quaternion boxRotation, out Vector3 center)
+        {
+            center = default;
+            const float groundTolerance = 0.7f;
+            const float clearance = 0.025f;
+            Vector3 aboveCandidate = feet + offset + Vector3.up * groundTolerance;
+            if (!Physics.Raycast(aboveCandidate, Vector3.down, out RaycastHit ground,
+                    groundTolerance * 2f, ~0, QueryTriggerInteraction.Ignore) ||
+                ground.normal.y < 0.65f || ground.collider.attachedRigidbody != null ||
+                ground.collider is CharacterController)
+                return false;
+
+            // Keep drops on this side of walls and let the full box settle above slopes.
+            if (Physics.Linecast(feet + Vector3.up * 0.55f, ground.point + Vector3.up * 0.55f,
+                    ~0, QueryTriggerInteraction.Ignore))
+                return false;
+
+            float verticalExtent =
+                Mathf.Abs((boxRotation * Vector3.right).y) * halfSize.x +
+                Mathf.Abs((boxRotation * Vector3.up).y) * halfSize.y +
+                Mathf.Abs((boxRotation * Vector3.forward).y) * halfSize.z;
+            const float castHeight = 0.45f;
+            Vector3 aboveGround = ground.point + Vector3.up * (verticalExtent + castHeight);
+            if (Physics.CheckBox(aboveGround, halfSize, boxRotation, ~0, QueryTriggerInteraction.Ignore) ||
+                !Physics.BoxCast(aboveGround, halfSize, Vector3.down, out RaycastHit support, boxRotation,
+                    castHeight + clearance, ~0, QueryTriggerInteraction.Ignore) ||
+                support.collider != ground.collider || support.normal.y < 0.65f)
+                return false;
+
+            center = aboveGround + Vector3.down * (support.distance - clearance);
+            return !Physics.CheckBox(center, halfSize, boxRotation, ~0, QueryTriggerInteraction.Ignore);
+        }
+
         internal void RecoverToSpawn(NetworkObject player)
         {
             if (hasOriginalSpawnTransform && CanRelease(player))
