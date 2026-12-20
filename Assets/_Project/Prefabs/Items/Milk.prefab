@@ -391,6 +391,7 @@ MonoBehaviour:
   itemData: {fileID: 11400000, guid: e6a96cdce405121448a815aeb1e0bcc0, type: 2}
   worldRenderer: {fileID: 1448314592192655815}
   pickupCollider: {fileID: 3957032133151517011}
+  sacredParticlesMaterial: {fileID: 2100000, guid: 452d53a124df3784faca7a189fcb469b, type: 2}
   throwSpeed: 5
   upwardBoost: 1
 --- !u!54 &5182271829323762540

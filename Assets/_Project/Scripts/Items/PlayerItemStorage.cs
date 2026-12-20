@@ -1,4 +1,6 @@
 using ThereIsNoGhostHere.Input;
+using ThereIsNoGhostHere.Kam;
+using ThereIsNoGhostHere.Networking;
 using ThereIsNoGhostHere.Player;
 using Unity.Netcode;
 using UnityEngine;
@@ -13,16 +15,30 @@ namespace ThereIsNoGhostHere.Items
         [SerializeField] private Renderer heldItemRenderer;
         [SerializeField, Min(.1f)] private float releaseDistance = .90f;
         [SerializeField, Min(0f)] private float throwCooldown = .30f;
-        [SerializeField, Min(1)] private int pocketCapacity = 3;
+        private const int PocketSlotCount = 3;
+        internal const int LighterSlot = 2;
+        [SerializeField] private Sprite[] pocketIcons;
 
         private PlayerInputReader input;
         private PlayerLook look;
         private PlayerStateController state;
+        private BookReadingSession bookReading;
+        private MedkitRevival revival;
+        private bool IsGameplayModalActive => ThereIsNoGhostHere.Networking.RoundPreparation.GameplayBlocked || (bookReading != null && bookReading.IsModalActive) ||
+            (revival != null && revival.IsReviving);
         private float nextThrowTime;
         private NetworkList<NetworkObjectReference> pocketItems;
+        private PocketHud pocketHud;
+        private KamHouseRestriction houseRestriction;
+        private WorldItem pendingInventoryDrop;
+        private bool pendingPocketDrops;
+        private float nextStateDropAttempt;
 
-        public int PocketCapacity => IsSpawned ? pocketItems.Count : Mathf.Max(1, pocketCapacity);
+        public int PocketCapacity => PocketSlotCount;
+        internal bool ShowPocketHud => IsSpawned && IsOwner && !state.IsDead && !IsGameplayModalActive;
+        internal bool ShowFlashlight => ShowPocketHud && state.IsAlive && SelectedPocketIndex == 1;
         public int SelectedPocketIndex { get; private set; }
+        internal int ServerSelectedPocketIndex { get; private set; }
 
         public int PocketItemCount
         {
@@ -60,6 +76,8 @@ namespace ThereIsNoGhostHere.Items
             input = GetComponent<PlayerInputReader>();
             look = GetComponent<PlayerLook>();
             state = GetComponent<PlayerStateController>();
+            bookReading = GetComponent<BookReadingSession>();
+            revival = GetComponent<MedkitRevival>();
         }
 
         public override void OnNetworkSpawn()
@@ -67,10 +85,16 @@ namespace ThereIsNoGhostHere.Items
             base.OnNetworkSpawn();
             nextThrowTime = 0f;
             SelectedPocketIndex = 0;
+            ServerSelectedPocketIndex = 0;
+            if (IsOwner && IsClient && !Application.isBatchMode)
+                pocketHud = PocketHud.Create(this, pocketIcons);
             if (IsServer)
             {
+                houseRestriction = FindFirstObjectByType<KamHouseRestriction>();
+                pendingInventoryDrop = null;
+                pendingPocketDrops = false;
                 pocketItems.Clear();
-                for (int i = 0; i < Mathf.Max(1, pocketCapacity); i++)
+                for (int i = 0; i < PocketSlotCount; i++)
                     pocketItems.Add(EmptySlot);
                 state.StateChanged += OnPlayerStateChanged;
             }
@@ -96,6 +120,8 @@ namespace ThereIsNoGhostHere.Items
 
         public override void OnNetworkDespawn()
         {
+            if (pocketHud != null)
+                Destroy(pocketHud.gameObject);
             if (state != null)
                 state.StateChanged -= OnPlayerStateChanged;
             inventoryItem.OnValueChanged -= OnInventoryChanged;
@@ -109,42 +135,66 @@ namespace ThereIsNoGhostHere.Items
                 previous == current || current == PlayerState.Alive)
                 return;
 
+            if (HasInventoryItem)
+                pendingInventoryDrop = InventoryItem;
+            pendingPocketDrops = current == PlayerState.Dead;
+            ReleaseStateItems();
+        }
+
+        private void ReleaseStateItems()
+        {
+            nextStateDropAttempt = Time.unscaledTime + .5f;
             Physics.SyncTransforms();
             Vector3 feet = transform.position;
             if (TryGetComponent<CharacterController>(out var controller) && controller.enabled)
                 feet.y = controller.bounds.min.y;
 
-            if (HasInventoryItem && TryDropItem(InventoryItem, feet, "Inventory"))
-                inventoryItem.Value = EmptySlot;
+            if (pendingInventoryDrop != InventoryItem)
+                pendingInventoryDrop = null;
 
-            if (current != PlayerState.Dead)
+            bool inside = houseRestriction != null && houseRestriction.ContainsFootprint(feet);
+            if (pendingInventoryDrop != null && TryDropStateItem(pendingInventoryDrop, feet, inside))
+            {
+                inventoryItem.Value = EmptySlot;
+                pendingInventoryDrop = null;
+            }
+
+            if (!pendingPocketDrops)
                 return;
 
+            pendingPocketDrops = false;
             for (int i = 0; i < pocketItems.Count; i++)
             {
-                if (HasPocketItem(i) && TryDropItem(GetPocketItem(i), feet, $"Pocket {i + 1}"))
+                if (!HasPocketItem(i))
+                    continue;
+
+                if (TryDropStateItem(GetPocketItem(i), feet, inside))
                     pocketItems[i] = EmptySlot;
+                else
+                    pendingPocketDrops = true;
             }
         }
 
-        private bool TryDropItem(WorldItem item, Vector3 feet, string slot)
+        private bool TryDropStateItem(WorldItem item, Vector3 feet, bool keepInside)
         {
-            if (item != null && item.TryDropNear(NetworkObject, feet))
-            {
-                // Make the newly enabled collider visible to the next slot's placement query.
-                Physics.SyncTransforms();
-                return true;
-            }
+            if (item == null || !item.TryDropNear(NetworkObject, feet, keepInside))
+                return false;
 
-            Debug.LogError($"[ItemDrop] Failed to release {slot} for player {OwnerClientId}. Slot retained.", this);
-            return false;
+            // Subsequent slots must see the newly enabled collider.
+            Physics.SyncTransforms();
+            return true;
         }
 
         private void Update()
         {
-            if (!IsSpawned || !IsOwner || !input.GameplayInputEnabled)
+            if (IsServer && IsSpawned && !NetworkManager.ShutdownInProgress &&
+                (pendingInventoryDrop != null || pendingPocketDrops) && Time.unscaledTime >= nextStateDropAttempt)
+                ReleaseStateItems();
+
+            if (!IsSpawned || !IsOwner || !state.IsAlive || IsGameplayModalActive || !input.GameplayInputEnabled)
                 return;
 
+            int previousPocketIndex = SelectedPocketIndex;
             if (input.SelectPocket1Pressed && PocketCapacity >= 1)
                 SelectedPocketIndex = 0;
             else if (input.SelectPocket2Pressed && PocketCapacity >= 2)
@@ -152,33 +202,85 @@ namespace ThereIsNoGhostHere.Items
             else if (input.SelectPocket3Pressed && PocketCapacity >= 3)
                 SelectedPocketIndex = 2;
 
-            if (!state.IsAlive)
-                return;
+            if (previousPocketIndex != SelectedPocketIndex)
+                SelectPocketRpc(RoundPreparation.GameplayRequestRoundId, SelectedPocketIndex);
+
+            if (input.GeneralInteractPressed && InventoryItem is { IsSacred: true } sacredMilk)
+                RequestSpreadMilkRpc(RoundPreparation.GameplayRequestRoundId, new NetworkObjectReference(sacredMilk.NetworkObject));
 
             if (input.ThrowInventoryPressed && HasInventoryItem)
-                RequestThrowInventoryRpc(look.Pitch);
+                RequestThrowInventoryRpc(RoundPreparation.GameplayRequestRoundId, look.Pitch);
             if (input.ThrowPocketItemPressed && HasPocketItem(SelectedPocketIndex))
-                RequestThrowPocketRpc(SelectedPocketIndex, look.Pitch);
+                RequestThrowPocketRpc(RoundPreparation.GameplayRequestRoundId, SelectedPocketIndex, look.Pitch);
         }
 
         [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, InvokePermission = RpcInvokePermission.Owner)]
-        private void RequestThrowInventoryRpc(float pitch, RpcParams rpcParams = default)
+        private void RequestThrowInventoryRpc(ulong roundId, float pitch, RpcParams rpcParams = default)
         {
-            if (TryThrow(InventoryItem, pitch, rpcParams.Receive.SenderClientId))
+            if (RoundPreparation.IsCurrentGameplayRequest(roundId) &&
+                TryThrow(InventoryItem, pitch, rpcParams.Receive.SenderClientId))
                 inventoryItem.Value = EmptySlot;
         }
 
         [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, InvokePermission = RpcInvokePermission.Owner)]
-        private void RequestThrowPocketRpc(int index, float pitch, RpcParams rpcParams = default)
+        private void RequestThrowPocketRpc(ulong roundId, int index, float pitch, RpcParams rpcParams = default)
         {
-            if (TryThrow(GetPocketItem(index), pitch, rpcParams.Receive.SenderClientId))
+            if (RoundPreparation.IsCurrentGameplayRequest(roundId) && index == ServerSelectedPocketIndex &&
+                TryThrow(GetPocketItem(index), pitch, rpcParams.Receive.SenderClientId))
                 pocketItems[index] = EmptySlot;
+        }
+
+        [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, InvokePermission = RpcInvokePermission.Owner)]
+        private void SelectPocketRpc(ulong roundId, int index, RpcParams rpcParams = default)
+        {
+            if (IsServer && IsSpawned && rpcParams.Receive.SenderClientId == OwnerClientId &&
+                RoundPreparation.IsCurrentGameplayRequest(roundId) &&
+                state.IsAlive && !IsGameplayModalActive && index >= 0 && index < PocketCapacity)
+                ServerSelectedPocketIndex = index;
+        }
+
+        [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestSpreadMilkRpc(ulong roundId, NetworkObjectReference expectedItem, RpcParams rpcParams = default)
+        {
+            if (!IsServer || !IsSpawned || rpcParams.Receive.SenderClientId != OwnerClientId ||
+                !RoundPreparation.IsCurrentGameplayRequest(roundId) || IsGameplayModalActive ||
+                !expectedItem.TryGet(out var item, NetworkManager) ||
+                InventoryItem == null || InventoryItem.NetworkObject != item)
+                return;
+
+            ThereIsNoGhostHere.Rituals.RitualCircle.Active?.TrySpread(NetworkObject, this, InventoryItem);
+        }
+
+        internal void ConsumeRevivalMedkit(WorldItem medkit)
+        {
+            if (!IsServer || medkit == null || InventoryItem != medkit || medkit.Carrier != NetworkObject ||
+                medkit.Data.ItemId != "medkit" || !medkit.Data.IsSingleUse)
+                return;
+
+            inventoryItem.Value = EmptySlot;
+            medkit.NetworkObject.Despawn();
+        }
+
+        internal void ConsumeRitualInventory(WorldItem item)
+        {
+            inventoryItem.Value = EmptySlot;
+            item.NetworkObject.Despawn();
+        }
+
+        private void OnGUI()
+        {
+            if (IsSpawned && IsOwner && state.IsAlive && input.GameplayInputEnabled &&
+                InventoryItem is { IsSacred: true } &&
+                GetComponent<PlayerRoleController>().IsField)
+                if (LocalPlayerSettings.Current.hints)
+                    GUI.Label(new Rect(Screen.width * .5f - 140f, Screen.height * .62f, 280, 24),
+                        $"[{input.Hint("InteractHold")}] Spread Sacred Milk");
         }
 
         private bool TryThrow(WorldItem item, float pitch, ulong senderId)
         {
             if (!IsServer || !IsSpawned || senderId != OwnerClientId ||
-                !state.IsAlive || throwOrigin == null || Time.unscaledTime < nextThrowTime ||
+                IsGameplayModalActive || !state.IsAlive || throwOrigin == null || Time.unscaledTime < nextThrowTime ||
                 float.IsNaN(pitch) || float.IsInfinity(pitch) || Mathf.Abs(pitch) > look.MaxPitch)
                 return false;
 
@@ -202,13 +304,48 @@ namespace ThereIsNoGhostHere.Items
                 heldItemRenderer.enabled = IsSpawned && IsOwner && HasInventoryItem;
         }
 
+        internal bool TryReleaseInventoryAtBoundary(Vector3 feet)
+        {
+            if (!IsServer || !HasInventoryItem)
+                return true;
+
+            WorldItem item = InventoryItem;
+            if (item == null || !item.TryDropNear(NetworkObject, feet, keepInside: true))
+                return false;
+
+            inventoryItem.Value = EmptySlot;
+            Physics.SyncTransforms();
+            return true;
+        }
+
+        internal bool TryPlaceRitualItem(Vector3 position, Quaternion rotation)
+        {
+            WorldItem item = InventoryItem;
+            if (!IsServer || IsGameplayModalActive || !state.IsAlive ||
+                item == null || !item.TryPlaceInRitual(NetworkObject, position, rotation))
+                return false;
+
+            inventoryItem.Value = EmptySlot;
+            return true;
+        }
+
+        internal bool TryRetrieveRitualItem(WorldItem item)
+        {
+            if (!IsServer || IsGameplayModalActive || !state.IsAlive || HasInventoryItem ||
+                item == null || !item.TryRetrieveFromRitual(NetworkObject))
+                return false;
+
+            inventoryItem.Value = new NetworkObjectReference(item.NetworkObject);
+            return true;
+        }
+
         internal bool CanStore(WorldItem item) => TryFindStorageSlot(item, out _);
 
         private bool TryFindStorageSlot(WorldItem item, out int pocketIndex)
         {
             pocketIndex = -1;
-            if (!IsSpawned || !isActiveAndEnabled || !NetworkObject.IsPlayerObject ||
-                item == null || !item.isActiveAndEnabled || !item.IsInWorld ||
+            if (!IsSpawned || !isActiveAndEnabled || !NetworkObject.IsPlayerObject || IsGameplayModalActive ||
+                item == null || !item.isActiveAndEnabled || !item.IsInWorld || item.GhostUseBusy ||
                 item.NetworkManager != NetworkManager ||
                 item.OwnerClientId != Unity.Netcode.NetworkManager.ServerClientId ||
                 item.Data == null || !state.IsAlive ||
@@ -217,21 +354,19 @@ namespace ThereIsNoGhostHere.Items
 
             bool field = role.IsField || role.IsUnassigned;
             if (item.Data.Category == ItemCategory.Inventory)
-                return field && !HasInventoryItem;
+                return field && !HasInventoryItem && (!IsServer || item.CanPickUpAcrossBoundary(transform.position));
 
             if (item.Data.Category != ItemCategory.Pocket || (!field && !(role.IsKam && item.Data.CanBeCarriedByKam)))
                 return false;
 
-            for (int i = 0; i < pocketItems.Count; i++)
+            pocketIndex = item.Data.ItemId switch
             {
-                if (pocketItems[i].Equals(EmptySlot))
-                {
-                    pocketIndex = i;
-                    return true;
-                }
-            }
-
-            return false;
+                "walkie_talkie" => 0,
+                "flashlight" => 1,
+                "lighter" => LighterSlot,
+                _ => -1
+            };
+            return pocketIndex >= 0 && pocketIndex < pocketItems.Count && pocketItems[pocketIndex].Equals(EmptySlot);
         }
 
         internal bool TryPickUp(WorldItem item)

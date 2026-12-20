@@ -13,6 +13,7 @@ namespace ThereIsNoGhostHere.Player
         [SerializeField] private float maxPitch = 85f;
 
         private PlayerInputReader _input;
+        private PlayerStateController _state;
         private NetworkBootstrapUI _networkUI;
         private float _pitch;
 
@@ -22,6 +23,7 @@ namespace ThereIsNoGhostHere.Player
         private void Awake()
         {
             _input = GetComponent<PlayerInputReader>();
+            _state = GetComponent<PlayerStateController>();
         }
 
         private void Start()
@@ -29,14 +31,17 @@ namespace ThereIsNoGhostHere.Player
             _networkUI =
                 FindFirstObjectByType<NetworkBootstrapUI>();
 
-            SetCursorLocked(true);
+            SetCursorLocked(!RoundPreparation.GameplayBlocked);
         }
 
         private void Update()
         {
+            if (RoundPreparation.GameplayBlocked || _input.AnyModalInputBlocked)
+                return;
+
             HandleCursorToggle();
 
-            if (!_input.GameplayInputEnabled)
+            if (_state == null || !_state.IsAlive || !_input.GameplayInputEnabled)
                 return;
 
             float lookY = _input.Look.y * sensitivity;
@@ -76,6 +81,8 @@ namespace ThereIsNoGhostHere.Player
                        _input.MousePosition
                    );
         }
+
+        public void SetModalCursor(bool modalOpen) => SetCursorLocked(!modalOpen);
 
         private void SetCursorLocked(bool locked)
         {

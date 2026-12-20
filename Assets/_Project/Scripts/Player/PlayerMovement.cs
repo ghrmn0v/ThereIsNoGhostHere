@@ -1,7 +1,11 @@
 
+using ThereIsNoGhostHere.Kam;
+using ThereIsNoGhostHere.Items;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 using ThereIsNoGhostHere.Input;
+using ThereIsNoGhostHere.Networking;
 
 namespace ThereIsNoGhostHere.Player
 {
@@ -36,9 +40,21 @@ namespace ThereIsNoGhostHere.Player
         private CharacterController _controller;
         private PlayerInputReader _input;
         private PlayerLook _look;
+        private BookReadingSession _bookReading;
+        private PlayerItemStorage _itemStorage;
+        private WorldItem _boundaryPendingItem;
+        private float _nextBoundaryDropRetry;
+        private PlayerRoleController _role;
+        private PlayerStateController _state;
+        private MedkitRevival _revival;
+        private NetworkTransform _networkTransform;
+        private KamHouseRestriction _kamRestriction;
+        private float _nextKamRecoveryTime;
 
         private float _verticalVelocity;
         private float _lastInputTime;
+        private float _nextPitchReplication;
+        private readonly NetworkVariable<short> _observerPitch = new();
 
         private Vector2 _serverMoveInput;
         private float _serverPendingLookX;
@@ -52,12 +68,20 @@ namespace ThereIsNoGhostHere.Player
             );
 
         public bool IsCrouching => _isCrouching.Value;
+        internal Vector3 ObserverEyePosition => cameraTransform.position;
+        internal float ObserverPitch => IsOwner ? _look.Pitch : _observerPitch.Value * .5f;
 
         private void Awake()
         {
             _controller = GetComponent<CharacterController>();
             _input = GetComponent<PlayerInputReader>();
             _look = GetComponent<PlayerLook>();
+            _bookReading = GetComponent<BookReadingSession>();
+            _itemStorage = GetComponent<PlayerItemStorage>();
+            _role = GetComponent<PlayerRoleController>();
+            _state = GetComponent<PlayerStateController>();
+            _revival = GetComponent<MedkitRevival>();
+            _networkTransform = GetComponent<NetworkTransform>();
         }
 
         public override void OnNetworkSpawn()
@@ -89,6 +113,7 @@ namespace ThereIsNoGhostHere.Player
                     listener.enabled = isLocalPlayer;
             }
 
+            _state.StateChanged += OnPlayerStateChanged;
             if (IsServer)
             {
                 _lastInputTime = Time.time;
@@ -96,18 +121,110 @@ namespace ThereIsNoGhostHere.Player
             }
         }
 
+        protected override void OnNetworkPostSpawn()
+        {
+            base.OnNetworkPostSpawn();
+            if (!IsServer || _role == null)
+                return;
+
+            _kamRestriction = FindFirstObjectByType<KamHouseRestriction>();
+            _role.RoleChanged += OnRoleChanged;
+            OnRoleChanged(PlayerRole.Unassigned, _role.CurrentRole);
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            _state.StateChanged -= OnPlayerStateChanged;
+            if (_role != null)
+                _role.RoleChanged -= OnRoleChanged;
+            _kamRestriction = null;
+            _boundaryPendingItem = null;
+            base.OnNetworkDespawn();
+        }
+
+        private void OnRoleChanged(PlayerRole previous, PlayerRole current)
+        {
+            if (current != PlayerRole.Kam || NetworkManager.ShutdownInProgress)
+                return;
+
+            if (_kamRestriction == null)
+            {
+                Debug.LogError("[KamHouseRestriction] Scene restriction is missing. Kam movement is held.", this);
+                return;
+            }
+
+            _nextKamRecoveryTime = 0f;
+            if (_kamRestriction.ContainsInterior(transform.position) && !TryRecoverKam())
+                Debug.LogError("[KamHouseRestriction] No safe recovery destination. Kam movement is held while retrying.", this);
+        }
+
+        private bool TryRecoverKam()
+        {
+            _nextKamRecoveryTime = Time.time + 1f;
+            if (_networkTransform == null || !_networkTransform.CanCommitToTransform ||
+                !_kamRestriction.TryGetRecoveryPosition(_controller, out Vector3 destination))
+                return false;
+
+            _serverMoveInput = Vector2.zero;
+            _serverPendingLookX = 0f;
+            _verticalVelocity = 0f;
+            _lastInputTime = Time.time;
+
+            bool wasEnabled = _controller.enabled;
+            _controller.enabled = false;
+            _networkTransform.Teleport(destination, transform.rotation, transform.localScale);
+            _controller.enabled = wasEnabled;
+            return true;
+        }
+
         private void Update()
         {
             if (!IsSpawned)
                 return;
 
-            if (IsOwner)
+            if (ThereIsNoGhostHere.Networking.RoundPreparation.GameplayBlocked)
+            {
+                if (IsServer) ClearModalMovementInput();
+                return;
+            }
+
+            if (IsOwner && _state.IsAlive && !IsGameplayModalActive)
                 SendLocalInput();
 
             if (IsServer)
-                ServerMovementUpdate();
+            {
+                if (_state.IsAlive)
+                    ServerMovementUpdate();
+                else
+                    SettleOnGround();
+            }
 
             UpdateCrouchTransition();
+        }
+
+        private void OnPlayerStateChanged(PlayerState previous, PlayerState current)
+        {
+            ClearModalMovementInput();
+            _verticalVelocity = 0f;
+        }
+
+        private void SettleOnGround()
+        {
+            if (_controller.isGrounded)
+                return;
+
+            _verticalVelocity += gravity * Time.deltaTime;
+            _controller.Move(Vector3.up * (_verticalVelocity * Time.deltaTime));
+        }
+
+        private bool IsGameplayModalActive => ThereIsNoGhostHere.Networking.RoundPreparation.GameplayBlocked || (_bookReading != null && _bookReading.IsModalActive) ||
+            (_revival != null && _revival.IsReviving);
+
+        internal void ClearModalMovementInput()
+        {
+            _serverMoveInput = Vector2.zero;
+            _serverPendingLookX = 0f;
+            _serverCrouchHeld = false;
         }
 
         private void SendLocalInput()
@@ -116,7 +233,7 @@ namespace ThereIsNoGhostHere.Player
             float lookX = _input.Look.x;
             bool crouchHeld = _input.CrouchHeld;
 
-            SubmitInputRpc(move, lookX, crouchHeld);
+            SubmitInputRpc(RoundPreparation.GameplayRequestRoundId, move, lookX, crouchHeld, _look.Pitch);
         }
 
         private static bool IsFinite(float value)
@@ -131,17 +248,21 @@ namespace ThereIsNoGhostHere.Player
             InvokePermission = RpcInvokePermission.Owner
         )]
         private void SubmitInputRpc(
+            ulong roundId,
             Vector2 move,
             float lookX,
             bool crouchHeld,
+            float pitch,
             RpcParams rpcParams = default)
         {
-            if (rpcParams.Receive.SenderClientId != OwnerClientId)
+            if (!IsServer || !IsSpawned || !_state.IsAlive || NetworkManager.ShutdownInProgress ||
+                !RoundPreparation.IsCurrentGameplayRequest(roundId) ||
+                rpcParams.Receive.SenderClientId != OwnerClientId || IsGameplayModalActive)
                 return;
 
             if (!IsFinite(move.x) ||
                 !IsFinite(move.y) ||
-                !IsFinite(lookX))
+                !IsFinite(lookX) || !IsFinite(pitch))
             {
                 return;
             }
@@ -157,6 +278,11 @@ namespace ThereIsNoGhostHere.Player
 
             _serverCrouchHeld = crouchHeld;
             _lastInputTime = Time.time;
+            if (_lastInputTime >= _nextPitchReplication)
+            {
+                _nextPitchReplication = _lastInputTime + 1f / 15f;
+                _observerPitch.Value = (short)Mathf.RoundToInt(Mathf.Clamp(pitch, -_look.MaxPitch, _look.MaxPitch) * 2f);
+            }
         }
 
         private void ServerMovementUpdate()
@@ -168,7 +294,8 @@ namespace ThereIsNoGhostHere.Player
                 _serverCrouchHeld = false;
             }
 
-            UpdateServerCrouchState();
+            if (!IsGameplayModalActive)
+                UpdateServerCrouchState();
 
             float lookX = _serverPendingLookX;
             _serverPendingLookX = 0f;
@@ -196,9 +323,67 @@ namespace ThereIsNoGhostHere.Player
             Vector3 velocity = direction * speed;
             velocity.y = _verticalVelocity;
 
-            _controller.Move(
-                velocity * Time.deltaTime
-            );
+            Vector3 movement = velocity * Time.deltaTime;
+            if (_role != null && _role.IsKam)
+            {
+                if (_kamRestriction == null)
+                    movement = Vector3.up * movement.y;
+                else if (_kamRestriction.ContainsInterior(transform.position))
+                {
+                    if (Time.time >= _nextKamRecoveryTime && TryRecoverKam())
+                        return;
+
+                    movement = Vector3.up * movement.y;
+                }
+                else
+                {
+                    movement = _kamRestriction.ConstrainMovement(transform.position, movement, _controller.radius);
+                }
+            }
+
+            Vector3 beforeMove = transform.position;
+            _controller.Move(ConstrainInventoryExit(movement));
+            ThereIsNoGhostHere.Rituals.RitualCircle.Active?.RecordMovement(NetworkObject, beforeMove, transform.position);
+        }
+
+        private Vector3 ConstrainInventoryExit(Vector3 movement)
+        {
+            Vector3 start = transform.position;
+            if (_role == null || !_role.IsField || _kamRestriction == null ||
+                _itemStorage == null || !_itemStorage.HasInventoryItem ||
+                !_kamRestriction.ContainsFootprint(start))
+            {
+                _boundaryPendingItem = null;
+                return movement;
+            }
+
+            Vector3 end = start + movement;
+            if (!_kamRestriction.TryLimitInventoryExit(start, end, out Vector3 inside))
+            {
+                _boundaryPendingItem = null;
+                return movement;
+            }
+
+            WorldItem carried = _itemStorage.InventoryItem;
+            if (_boundaryPendingItem != carried || Time.time >= _nextBoundaryDropRetry)
+            {
+                Vector3 feet = start;
+                feet.y = _controller.bounds.min.y;
+                _kamRestriction.ReportItemContact(end + Vector3.up, 0f);
+                if (_itemStorage.TryReleaseInventoryAtBoundary(feet))
+                {
+                    _boundaryPendingItem = null;
+                    return movement;
+                }
+
+                _boundaryPendingItem = carried;
+                _nextBoundaryDropRetry = Time.time + .35f;
+            }
+
+            // Keep the player on the protected side while the carried item cannot be released.
+            Vector3 limited = inside - start;
+            limited.y = movement.y;
+            return limited;
         }
 
         private void UpdateServerCrouchState()
@@ -262,12 +447,14 @@ namespace ThereIsNoGhostHere.Player
 
             // Phase 3.4:
             // Update camera height for both owner and server.
-            if (cameraTransform != null &&
-                (IsOwner || IsServer))
+            if (cameraTransform != null)
             {
                 float targetCameraY = _isCrouching.Value
                     ? crouchingCameraY
                     : standingCameraY;
+
+                if (!_state.IsAlive)
+                    targetCameraY = .48f;
 
                 Vector3 cameraPosition =
                     cameraTransform.localPosition;

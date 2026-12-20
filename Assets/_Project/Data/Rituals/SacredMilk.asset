@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6193b1f9a3376ab4693caa99b47c82b8, type: 3}
+  m_Name: SacredMilk
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Rituals.RitualDefinition
+  ritualId: sacred-milk
+  mainRune: {fileID: 11400000, guid: 71b52ce883f150146881fe175a3e1821, type: 2}
+  requiredItem: {fileID: 11400000, guid: e6a96cdce405121448a815aeb1e0bcc0, type: 2}
+  requiredCount: 1
+  itemInstruction: Mighty Mother, spare us your life-giving milk drop from the Sacred
+    Milk Lake.
+  action: 1
+  actionInstruction: In honor of their fallen brother, the warriors sprinkled white
+    milk to the left side of the room as a farewell offering.

@@ -1,5 +1,7 @@
 
 using System;
+using ThereIsNoGhostHere.Items;
+using ThereIsNoGhostHere.Rituals;
 using UnityEngine;
 using Unity.Netcode;
 
@@ -29,9 +31,13 @@ namespace ThereIsNoGhostHere.Player
         public event Action<PlayerRole, PlayerRole>
             RoleChanged;
 
+        private ItemSpawnManager itemSpawns;
+
         public override void OnNetworkSpawn()
         {
             _role.OnValueChanged += OnRoleChanged;
+            if (IsServer)
+                itemSpawns = FindFirstObjectByType<ItemSpawnManager>();
         }
 
         public bool TrySetRole(PlayerRole newRole)
@@ -54,6 +60,10 @@ namespace ThereIsNoGhostHere.Player
             PlayerRole previous,
             PlayerRole current)
         {
+            if (IsServer && itemSpawns != null)
+                itemSpawns.RefreshRitualVisibility(OwnerClientId);
+            if (IsOwner && !IsServer)
+                FindFirstObjectByType<RitualCircle>()?.RefreshLocalVisibility();
             RoleChanged?.Invoke(previous, current);
         }
 

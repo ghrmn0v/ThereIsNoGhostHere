@@ -1,5 +1,6 @@
 
 using ThereIsNoGhostHere.Interaction;
+using ThereIsNoGhostHere.Player;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -10,11 +11,12 @@ namespace ThereIsNoGhostHere.Items
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject), typeof(Rigidbody), typeof(NetworkTransform))]
     [RequireComponent(typeof(NetworkRigidbody))]
-    public sealed class WorldItem : NetworkBehaviour, IInteractable
+    public sealed partial class WorldItem : NetworkBehaviour, IInteractable
     {
         [SerializeField] private ItemData itemData;
         [SerializeField] private Renderer worldRenderer;
         [SerializeField] private BoxCollider pickupCollider;
+        [SerializeField] private Material sacredParticlesMaterial;
 
         [Header("Throw Settings")]
         [SerializeField, Min(0f)] private float throwSpeed = 5f;
@@ -22,6 +24,9 @@ namespace ThereIsNoGhostHere.Items
 
         private ItemWorldVisual worldVisual;
         private Rigidbody body;
+        private KamHouseRestriction houseRestriction;
+        private bool retainThrownItem;
+        private float retentionRadius;
         private NetworkTransform networkTransform;
 
         private Vector3 originalSpawnPosition;
@@ -44,14 +49,60 @@ namespace ThereIsNoGhostHere.Items
         public bool IsCarried =>
             !carrier.Value.Equals(NoCarrier);
 
-        public bool IsInWorld =>
-            IsSpawned && !IsCarried;
+        private readonly NetworkVariable<bool> ritualPlaced = new();
+        private readonly NetworkVariable<bool> sacred = new();
+        private readonly NetworkVariable<bool> replacement = new();
+        private bool spawnAsReplacement;
+        private ParticleSystem sacredParticles;
+        private Light replacementLight;
+
+        public bool IsSacred => sacred.Value;
+        public bool IsReplacement => replacement.Value;
+        public bool CanGhostManipulate => IsInWorld && !IsSacred && Data != null && Data.GhostManipulable;
+
+        internal void MarkSacred() => sacred.Value = true;
+        internal void MarkReplacement(bool value) => spawnAsReplacement = value;
+
+        public bool IsRitualPlaced => ritualPlaced.Value;
+        public bool IsInWorld => IsSpawned && !IsCarried && !IsRitualPlaced;
 
         public NetworkObject Carrier =>
             IsSpawned && IsCarried &&
             carrier.Value.TryGet(out var player, NetworkManager)
                 ? player
                 : null;
+
+        private void OnRitualFeedbackChanged(bool before, bool after) => UpdateRitualFeedback();
+
+        private void UpdateRitualFeedback()
+        {
+            if (Application.isBatchMode)
+                return;
+
+            if (IsSacred && sacredParticles == null)
+            {
+                var effect = new GameObject("SacredMilkParticles");
+                effect.transform.SetParent(transform, false);
+                sacredParticles = ThereIsNoGhostHere.Rituals.RitualEffects.CreateParticles(
+                    effect, sacredParticlesMaterial, new Color(.12f, .58f, 1f), 18f);
+            }
+
+            if (IsReplacement && replacementLight == null)
+            {
+                var effect = new GameObject("RitualReplacementLight");
+                effect.transform.SetParent(transform, false);
+                effect.transform.localPosition = Vector3.up * .22f;
+                replacementLight = effect.AddComponent<Light>();
+                replacementLight.color = Color.red;
+                replacementLight.range = 1.6f;
+                replacementLight.intensity = 2f;
+            }
+
+            if (sacredParticles != null)
+                sacredParticles.gameObject.SetActive(IsSacred && !IsCarried);
+            if (replacementLight != null)
+                replacementLight.enabled = IsReplacement && IsInWorld;
+        }
 
         private void Awake()
         {
@@ -66,6 +117,8 @@ namespace ThereIsNoGhostHere.Items
 
             if (IsServer)
             {
+                replacement.Value = spawnAsReplacement;
+                houseRestriction = FindFirstObjectByType<KamHouseRestriction>();
                 if (!hasOriginalSpawnTransform)
                 {
                     originalSpawnPosition = transform.position;
@@ -88,13 +141,27 @@ namespace ThereIsNoGhostHere.Items
             }
 
             carrier.OnValueChanged += OnCarrierChanged;
+            ritualPlaced.OnValueChanged += OnRitualPlacedChanged;
+            sacred.OnValueChanged += OnRitualFeedbackChanged;
+            replacement.OnValueChanged += OnRitualFeedbackChanged;
+            cloneHeld.OnValueChanged += OnCloneHeldChanged;
+            UpdateRitualFeedback();
 
             ApplyWorldPresentation();
         }
 
         public override void OnNetworkDespawn()
         {
+            if (IsServer)
+                ThereIsNoGhostHere.Rituals.RitualCircle.Active?.OnRequiredItemDespawned(this);
+            retainThrownItem = false;
             carrier.OnValueChanged -= OnCarrierChanged;
+            ritualPlaced.OnValueChanged -= OnRitualPlacedChanged;
+            sacred.OnValueChanged -= OnRitualFeedbackChanged;
+            replacement.OnValueChanged -= OnRitualFeedbackChanged;
+            cloneHeld.OnValueChanged -= OnCloneHeldChanged;
+            ghostReservation = null;
+            projectileSession = null;
 
             StopPhysics();
 
@@ -120,16 +187,21 @@ namespace ThereIsNoGhostHere.Items
             }
         }
 
+        internal bool CanPickUpAcrossBoundary(Vector3 playerPosition) =>
+            houseRestriction == null || houseRestriction.ContainsFootprint(playerPosition) ==
+            houseRestriction.ContainsFootprint(pickupCollider != null ? pickupCollider.bounds.center : transform.position);
+
         internal bool TrySetCarrier(NetworkObject player)
         {
             if (!IsServer ||
-                !IsInWorld ||
+                !IsInWorld || GhostUseBusy ||
                 player == null ||
                 !player.IsSpawned)
             {
                 return false;
             }
 
+            retainThrownItem = false;
             carrier.Value = new NetworkObjectReference(player);
 
             return true;
@@ -158,6 +230,8 @@ namespace ThereIsNoGhostHere.Items
                 pickupCollider.transform.lossyScale
             ).magnitude * 0.5f + 0.02f;
 
+            bool retain = houseRestriction != null && houseRestriction.ContainsInterior(player.transform.position);
+
             // First try the normal forward release.
             bool foundPosition = TryFindReleasePosition(
                 player,
@@ -165,6 +239,7 @@ namespace ThereIsNoGhostHere.Items
                 direction,
                 releaseDistance,
                 radius,
+                retain,
                 out Vector3 releasePosition);
 
             // If a wall blocks the forward release,
@@ -177,6 +252,7 @@ namespace ThereIsNoGhostHere.Items
                     player.transform.right,
                     releaseDistance,
                     radius,
+                    retain,
                     out releasePosition);
             }
 
@@ -189,6 +265,7 @@ namespace ThereIsNoGhostHere.Items
                     -player.transform.right,
                     releaseDistance,
                     radius,
+                    retain,
                     out releasePosition);
             }
 
@@ -211,6 +288,8 @@ namespace ThereIsNoGhostHere.Items
                 direction * throwSpeed +
                 Vector3.up * upwardBoost;
 
+            retainThrownItem = retain;
+            retentionRadius = radius;
             Release(
                 releasePosition - centerOffset,
                 rotation,
@@ -225,6 +304,7 @@ namespace ThereIsNoGhostHere.Items
             Vector3 direction,
             float maxDistance,
             float radius,
+            bool retain,
             out Vector3 releasePosition)
         {
             releasePosition = Vector3.zero;
@@ -269,6 +349,11 @@ namespace ThereIsNoGhostHere.Items
             {
                 Vector3 candidate =
                     origin + direction * distance;
+                if (retain && !houseRestriction.CanReleaseInside(candidate, radius))
+                {
+                    houseRestriction.ReportItemContact(candidate, radius);
+                    continue;
+                }
 
                 // The final position must also be clear
                 // of the player's own collider.
@@ -288,10 +373,22 @@ namespace ThereIsNoGhostHere.Items
             return false;
         }
 
-        internal bool TryDropNear(NetworkObject player, Vector3 feet)
+        private void FixedUpdate()
+        {
+            if (projectileSession != null && Time.time >= projectileUntil)
+                projectileSession = null;
+            if (!retainThrownItem || !IsServer || !IsInWorld || body.isKinematic || houseRestriction == null)
+                return;
+
+            Vector3 offset = pickupCollider.transform.TransformPoint(pickupCollider.center) - transform.position;
+            houseRestriction.RetainThrownItem(body, offset, retentionRadius);
+        }
+
+        internal bool TryDropNear(NetworkObject player, Vector3 feet, bool keepInside = false)
         {
             if (!CanRelease(player) || !player.IsSpawned || NetworkManager.ShutdownInProgress ||
-                OwnerClientId != Unity.Netcode.NetworkManager.ServerClientId || pickupCollider == null)
+                OwnerClientId != Unity.Netcode.NetworkManager.ServerClientId || pickupCollider == null ||
+                (keepInside && houseRestriction == null))
                 return false;
 
             Vector3 halfSize = Vector3.Scale(pickupCollider.size, pickupCollider.transform.lossyScale) * 0.5f;
@@ -301,6 +398,7 @@ namespace ThereIsNoGhostHere.Items
             Quaternion dropRotation = Quaternion.Euler(0f, player.transform.eulerAngles.y, 0f);
             Quaternion boxRotation = dropRotation * localBoxRotation;
             Vector3 centerOffset = dropRotation * localCenter;
+            float dropRadius = halfSize.magnitude + 0.02f;
 
             // Three rings keep the search bounded and leave room for multiple released items.
             for (int ring = 0; ring < 3; ring++)
@@ -314,6 +412,11 @@ namespace ThereIsNoGhostHere.Items
                     if (!TryFindDropCenter(feet, offset, halfSize, boxRotation, out Vector3 center))
                         continue;
 
+                    if (keepInside && !houseRestriction.CanReleaseInside(center, dropRadius))
+                        continue;
+
+                    retainThrownItem = keepInside;
+                    retentionRadius = dropRadius;
                     Release(center - centerOffset, dropRotation, Vector3.zero);
                     return true;
                 }
@@ -324,6 +427,9 @@ namespace ThereIsNoGhostHere.Items
 
             Vector3 originalCenter = originalSpawnPosition + originalSpawnRotation * localCenter;
             Quaternion originalBoxRotation = originalSpawnRotation * localBoxRotation;
+            if (keepInside && (!houseRestriction.ContainsInterior(originalSpawnPosition) ||
+                !houseRestriction.CanReleaseInside(originalCenter, dropRadius)))
+                return false;
             // Lift the clearance check slightly to allow the existing floor contact.
             if (Physics.CheckBox(originalCenter + Vector3.up * 0.012f, halfSize, originalBoxRotation,
                     ~0, QueryTriggerInteraction.Ignore))
@@ -331,6 +437,8 @@ namespace ThereIsNoGhostHere.Items
 
             Debug.LogWarning($"[ItemDrop] No nearby placement for {name}. Restoring its original spawn.", this);
             RecoverToSpawn(player);
+            retainThrownItem = keepInside;
+            retentionRadius = dropRadius;
             return true;
         }
 
@@ -372,6 +480,7 @@ namespace ThereIsNoGhostHere.Items
         {
             if (hasOriginalSpawnTransform && CanRelease(player))
             {
+                retainThrownItem = false;
                 Release(
                     originalSpawnPosition,
                     originalSpawnRotation,
@@ -389,6 +498,40 @@ namespace ThereIsNoGhostHere.Items
                    carrier.Value.NetworkObjectId ==
                    player.NetworkObjectId;
         }
+
+        internal bool TryPlaceInRitual(NetworkObject player, Vector3 position, Quaternion rotation)
+        {
+            if (!CanRelease(player) || IsRitualPlaced || Data == null || !Data.IsRitualItem)
+                return false;
+
+            retainThrownItem = false;
+            StopPhysics();
+            body.position = position;
+            body.rotation = rotation;
+            networkTransform.Teleport(position, rotation, transform.localScale);
+            ritualPlaced.Value = true;
+            carrier.Value = NoCarrier;
+            return true;
+        }
+
+        internal bool TryRetrieveFromRitual(NetworkObject player)
+        {
+            if (!IsServer || !IsSpawned || !IsRitualPlaced || IsCarried ||
+                player == null || !player.IsSpawned)
+                return false;
+
+            carrier.Value = new NetworkObjectReference(player);
+            ritualPlaced.Value = false;
+            return true;
+        }
+
+        internal void ReleaseFromRitual()
+        {
+            if (IsServer && IsSpawned && IsRitualPlaced)
+                ritualPlaced.Value = false;
+        }
+
+        private void OnRitualPlacedChanged(bool previous, bool current) => ApplyWorldPresentation();
 
         private void Release(
             Vector3 position,
@@ -419,6 +562,7 @@ namespace ThereIsNoGhostHere.Items
 
         private void ApplyWorldPresentation()
         {
+            UpdateRitualFeedback();
             bool visible = !IsCarried;
             if (worldVisual != null)
                 worldVisual.SetWorldVisible(itemData, visible);
@@ -427,9 +571,9 @@ namespace ThereIsNoGhostHere.Items
                 worldRenderer.enabled = visible;
 
             if (pickupCollider != null)
-                pickupCollider.enabled = visible;
+                pickupCollider.enabled = visible && !IsRitualPlaced && !cloneHeld.Value;
 
-            if (!IsServer || !visible)
+            if (!IsServer || !visible || IsRitualPlaced || cloneHeld.Value)
                 StopPhysics();
             else
                 body.isKinematic = false;

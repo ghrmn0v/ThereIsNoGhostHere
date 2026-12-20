@@ -1,8 +1,11 @@
 
+using ThereIsNoGhostHere.Kam;
+using ThereIsNoGhostHere.Rituals;
 using UnityEngine;
 using Unity.Netcode;
 using ThereIsNoGhostHere.Input;
 using ThereIsNoGhostHere.Interaction;
+using ThereIsNoGhostHere.Networking;
 using GameInteractionType = ThereIsNoGhostHere.Interaction.InteractionType;
 
 namespace ThereIsNoGhostHere.Player
@@ -32,6 +35,9 @@ namespace ThereIsNoGhostHere.Player
 
         private PlayerInputReader _input;
         private PlayerLook _look;
+        private BookReadingSession _bookReading;
+        private PlayerStateController _state;
+        private MedkitRevival _revival;
 
         private IInteractable _currentTarget;
         private MonoBehaviour _currentTargetComponent;
@@ -53,6 +59,9 @@ namespace ThereIsNoGhostHere.Player
         {
             _input = GetComponent<PlayerInputReader>();
             _look = GetComponent<PlayerLook>();
+            _bookReading = GetComponent<BookReadingSession>();
+            _state = GetComponent<PlayerStateController>();
+            _revival = GetComponent<MedkitRevival>();
         }
 
         public override void OnNetworkSpawn()
@@ -65,13 +74,13 @@ namespace ThereIsNoGhostHere.Player
 
         private void LateUpdate()
         {
-            if (!IsSpawned || !IsOwner)
+            if (ThereIsNoGhostHere.Networking.RoundPreparation.GameplayBlocked || !IsSpawned || !IsOwner)
             {
                 ClearTarget();
                 return;
             }
 
-            if (!_input.GameplayInputEnabled ||
+            if (_state == null || !_state.IsAlive || !_input.GameplayInputEnabled ||
                 cameraTransform == null)
             {
                 ClearTarget();
@@ -139,17 +148,20 @@ namespace ThereIsNoGhostHere.Player
 
         private void HandleInteractionInput()
         {
-            if (!_input.InteractPressed)
-                return;
-
             if (!HasTarget)
                 return;
 
-            if (_currentTarget.InteractionType !=
-                GameInteractionType.Press)
+            GameInteractionType interaction = _currentTarget is RitualSlot && _input.GeneralInteractPressed &&
+                GetComponent<ThereIsNoGhostHere.Items.PlayerItemStorage>().InventoryItem?.IsSacred != true
+                ? GameInteractionType.GeneralPress : _currentTarget.InteractionType;
+            bool pressed = interaction switch
             {
+                GameInteractionType.Press => _input.InteractPressed,
+                GameInteractionType.GeneralPress => _input.GeneralInteractPressed,
+                _ => false
+            };
+            if (!pressed)
                 return;
-            }
 
             if (Time.unscaledTime < _nextLocalRequestTime)
                 return;
@@ -171,8 +183,11 @@ namespace ThereIsNoGhostHere.Player
                 new NetworkObjectReference(targetObject);
 
             RequestInteractRpc(
+                RoundPreparation.GameplayRequestRoundId,
                 targetReference,
-                _look.Pitch
+                _look.Pitch,
+                interaction,
+                GetComponent<ThereIsNoGhostHere.Items.PlayerItemStorage>().SelectedPocketIndex
             );
         }
 
@@ -184,11 +199,16 @@ namespace ThereIsNoGhostHere.Player
             InvokePermission = RpcInvokePermission.Owner
         )]
         private void RequestInteractRpc(
+            ulong roundId,
             NetworkObjectReference targetReference,
             float requestedPitch,
+            GameInteractionType requestedInteraction,
+            int selectedPocket,
             RpcParams rpcParams = default)
         {
-            if (!IsServer || !IsSpawned)
+            if (!RoundPreparation.IsCurrentGameplayRequest(roundId) ||
+                !IsServer || !IsSpawned || _state == null || !_state.IsAlive || NetworkManager.ShutdownInProgress ||
+                (_bookReading != null && _bookReading.IsModalActive) || (_revival != null && _revival.IsReviving))
                 return;
 
             ulong senderId =
@@ -303,8 +323,15 @@ namespace ThereIsNoGhostHere.Player
 
             // 7. Interaction type validation.
 
-            if (interactable.InteractionType !=
-                GameInteractionType.Press)
+            if (requestedInteraction == GameInteractionType.GeneralPress && interactable is RitualSlot ritualSlot)
+            {
+                ritualSlot.Circle.TryIgnite(NetworkObject, selectedPocket);
+                return;
+            }
+
+            if (interactable.InteractionType != requestedInteraction ||
+                (requestedInteraction != GameInteractionType.Press &&
+                 requestedInteraction != GameInteractionType.GeneralPress))
             {
                 LogRejected("Unsupported interaction type.");
                 return;
@@ -335,6 +362,23 @@ namespace ThereIsNoGhostHere.Player
 
         // SHARED RAYCAST
 
+        public bool IsWithinInteractionRange(Vector3 point, float maxDistance)
+        {
+            float distance = Mathf.Min(interactionDistance, maxDistance);
+            return cameraTransform != null && (cameraTransform.position - point).sqrMagnitude <= distance * distance;
+        }
+
+        internal bool HasInteractionLineOfSight(NetworkObject target, Vector3 point)
+        {
+            if (!IsWithinInteractionRange(point, interactionDistance))
+                return false;
+
+            Vector3 origin = cameraTransform.position;
+            Vector3 direction = (point - origin).normalized;
+            return TryGetFirstHit(origin, direction, out RaycastHit hit) &&
+                hit.collider.GetComponentInParent<NetworkObject>() == target;
+        }
+
         private bool TryGetFirstHit(
             Vector3 origin,
             Vector3 direction,
@@ -345,7 +389,7 @@ namespace ThereIsNoGhostHere.Player
                 direction,
                 interactionDistance,
                 raycastMask,
-                QueryTriggerInteraction.Ignore
+                QueryTriggerInteraction.Collide
             );
 
             System.Array.Sort(
@@ -356,6 +400,14 @@ namespace ThereIsNoGhostHere.Player
             foreach (RaycastHit hit in hits)
             {
                 if (hit.collider.transform.IsChildOf(transform))
+                    continue;
+
+                if (hit.collider.isTrigger &&
+                    !hit.collider.GetComponentInParent<ThereIsNoGhostHere.Ghosts.GhostDoor>() &&
+                    (!hit.collider.TryGetComponent(out RitualSlot slot) || !slot.IsVisibleTo(NetworkObject)))
+                    continue;
+
+                if (hit.collider.TryGetComponent(out BookStation book) && !book.IsVisibleTo(NetworkObject))
                     continue;
 
                 firstHit = hit;

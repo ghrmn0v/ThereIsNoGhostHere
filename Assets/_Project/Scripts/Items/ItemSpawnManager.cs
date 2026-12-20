@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Unity.Netcode;
+using ThereIsNoGhostHere.Rituals;
 using UnityEngine;
 
 namespace ThereIsNoGhostHere.Items
@@ -22,6 +23,41 @@ namespace ThereIsNoGhostHere.Items
         [SerializeField] private ItemSpawnPoint[] spawnPoints;
         [SerializeField] private bool useFixedSeed;
         [SerializeField] private int fixedSeed = 56;
+        [SerializeField] private RitualDefinition sacredFire;
+        [SerializeField] private RitualDefinition sacredMilk;
+        [SerializeField] private RitualCircle ritualCirclePrefab;
+        [SerializeField] private Transform[] ritualAnchors;
+
+        private RitualCircle activeCircle;
+        private Transform activeAnchor;
+        private int mainGlyph, fireItemGlyph, milkItemGlyph, fireActionGlyph, milkActionGlyph;
+        public RitualDefinition SacredFire => sacredFire;
+        public RitualDefinition SacredMilk => sacredMilk;
+
+        private RitualDefinition nextRitual;
+        public RitualDefinition CurrentRitual { get; private set; }
+        internal bool IsRoundContentReady => activeCircle != null && activeCircle.IsSpawned;
+        public int CompletedRitualCount { get; private set; }
+        public event Action RitualsCompleted;
+
+        internal bool IsCurrentCircle(RitualCircle circle) => circle != null && circle == activeCircle;
+
+        internal void RegisterSuccessfulRitual(RitualCircle circle)
+        {
+            if (!IsCurrentCircle(circle) || !networkManager.IsServer || networkManager.ShutdownInProgress ||
+                CompletedRitualCount >= 2) return;
+            CompletedRitualCount++;
+            ThereIsNoGhostHere.Networking.RoundPreparation.Current?.RecordRitualSuccess(CompletedRitualCount);
+            if (CompletedRitualCount == 2) RitualsCompleted?.Invoke();
+        }
+
+        internal bool AdvanceCompletedRitual(RitualCircle circle)
+        {
+            if (circle != activeCircle || !networkManager.IsServer || networkManager.ShutdownInProgress)
+                return false;
+
+            return CompletedRitualCount == 1 && TryPrepareNextRitual(CurrentRitual);
+        }
 
         private readonly List<NetworkObject> spawnedItems = new();
         private bool initializationAttempted;
@@ -34,7 +70,8 @@ namespace ThereIsNoGhostHere.Items
                 return;
             }
 
-            networkManager.OnServerStarted += SpawnInitialItems;
+            if (FindFirstObjectByType<ThereIsNoGhostHere.Networking.RoundPreparation>() == null)
+                networkManager.OnServerStarted += SpawnInitialItems;
             networkManager.OnServerStopped += ResetSession;
         }
 
@@ -51,7 +88,20 @@ namespace ThereIsNoGhostHere.Items
         {
             // NGO despawns and destroys the dynamically spawned objects on shutdown.
             spawnedItems.Clear();
+            CompletedRitualCount = 0;
             initializationAttempted = false;
+            CurrentRitual = null;
+            nextRitual = null;
+            activeCircle = null;
+            activeAnchor = null;
+        }
+
+        internal void ResetRoundContent()
+        {
+            if (activeCircle != null && activeCircle.IsSpawned) activeCircle.NetworkObject.Despawn();
+            foreach (var item in spawnedItems)
+                if (item != null && item.IsSpawned) item.Despawn();
+            ResetSession(false);
         }
 
         public void SpawnInitialItems()
@@ -65,7 +115,24 @@ namespace ThereIsNoGhostHere.Items
             try
             {
                 Physics.SyncTransforms();
-                var plan = BuildSpawnPlan(new System.Random(seed));
+                if (sacredFire == null || sacredMilk == null)
+                    throw new InvalidOperationException("Both ritual definitions must be configured.");
+
+                var random = new System.Random(seed);
+                bool fireFirst = random.Next(2) == 0;
+                CurrentRitual = fireFirst ? sacredFire : sacredMilk;
+                nextRitual = fireFirst ? sacredMilk : sacredFire;
+                mainGlyph = random.Next(3);
+                fireItemGlyph = random.Next(3);
+                milkItemGlyph = (fireItemGlyph + random.Next(1, 3)) % 3;
+                fireActionGlyph = random.Next(3);
+                milkActionGlyph = (fireActionGlyph + random.Next(1, 3)) % 3;
+                if (ritualCirclePrefab == null || ritualAnchors == null ||
+                    !RitualPlacement.TryFind(ritualAnchors, null, random, out activeAnchor,
+                        out Vector3 circlePosition, out Quaternion circleRotation))
+                    throw new InvalidOperationException("No valid ritual circle placement.");
+
+                var plan = BuildSpawnPlan(random);
                 int equipmentCount = 0;
                 foreach (var placement in plan)
                 {
@@ -78,6 +145,7 @@ namespace ThereIsNoGhostHere.Items
                         equipmentCount++;
                 }
 
+                SpawnCircle(circlePosition, circleRotation);
                 Debug.Log($"[ItemSpawn] Seed {seed}. Spawned {plan.Count} items " +
                           $"({plan.Count - equipmentCount} indoor, {equipmentCount} equipment).", this);
             }
@@ -114,7 +182,10 @@ namespace ThereIsNoGhostHere.Items
                     throw new InvalidOperationException("Missing, inactive, foreign or duplicate spawn point.");
 
                 if (point.StartingEquipment == null)
-                    indoor.Add(point);
+                {
+                    if (activeAnchor == null || Vector3.Distance(point.transform.position, activeAnchor.position) > 1.6f)
+                        indoor.Add(point);
+                }
                 else
                 {
                     if (!equipment.TryGetValue(point.StartingEquipment, out var points))
@@ -144,6 +215,9 @@ namespace ThereIsNoGhostHere.Items
                     !networkManager.NetworkConfig.Prefabs.Contains(entry.prefab.gameObject))
                     throw new InvalidOperationException("Invalid item entry or unregistered prefab: " + entry?.item);
 
+                int quantity = entry.item.IsRitualItem
+                    ? (entry.item == CurrentRitual.RequiredItem ? CurrentRitual.RequiredCount : 0)
+                    : entry.quantity;
                 List<ItemSpawnPoint> candidates;
                 int start;
                 if (entry.startingEquipment)
@@ -156,15 +230,15 @@ namespace ThereIsNoGhostHere.Items
                 {
                     candidates = indoor;
                     start = indoorUsed;
-                    if (entry.quantity > indoor.Count - start)
+                    if (quantity > indoor.Count - start)
                         throw new InvalidOperationException("Insufficient indoor spawn capacity.");
-                    indoorUsed += entry.quantity;
+                    indoorUsed += quantity;
                 }
 
-                if (entry.quantity == 0)
+                if (quantity == 0)
                     continue;
 
-                if (candidates == null || entry.quantity > candidates.Count)
+                if (candidates == null || quantity > candidates.Count)
                     throw new InvalidOperationException("Insufficient equipment markers for " + entry.item.name);
 
                 var collider = entry.prefab.GetComponentInChildren<BoxCollider>();
@@ -175,7 +249,7 @@ namespace ThereIsNoGhostHere.Items
                 foreach (ItemSpawnPoint point in candidates)
                     CheckPlacement(entry.prefab, collider, point);
 
-                for (int i = start; i < start + entry.quantity; i++)
+                for (int i = start; i < start + quantity; i++)
                 {
                     ItemSpawnPoint point = candidates[i];
                     Bounds bounds = GetPlacementBounds(entry.prefab, collider, point);
@@ -193,6 +267,129 @@ namespace ThereIsNoGhostHere.Items
                 throw new InvalidOperationException("Starting equipment markers have no matching item entry.");
 
             return plan;
+        }
+
+        public bool EnsureCurrentRitualSupply()
+        {
+            return CurrentRitual != null && TryEnsureSupply(CurrentRitual, activeAnchor);
+        }
+
+        private bool TryPrepareNextRitual(RitualDefinition completed)
+        {
+            if (networkManager == null || !networkManager.IsServer || completed == null ||
+                CurrentRitual != completed || nextRitual == null ||
+                !RitualPlacement.TryFind(ritualAnchors, activeAnchor, new System.Random(),
+                    out Transform newAnchor, out Vector3 position, out Quaternion rotation) ||
+                !TryEnsureSupply(nextRitual, newAnchor))
+                return false;
+
+            if (activeCircle != null && activeCircle.IsSpawned)
+                activeCircle.NetworkObject.Despawn();
+            CurrentRitual = nextRitual;
+            nextRitual = null;
+            activeAnchor = newAnchor;
+            SpawnCircle(position, rotation);
+            foreach (var client in networkManager.ConnectedClientsList)
+                if (client.PlayerObject != null && client.PlayerObject.TryGetComponent(out ThereIsNoGhostHere.Kam.BookReadingSession book))
+                    book.ClearRuneResults();
+            return true;
+        }
+
+        internal int GuideMapping => mainGlyph + fireItemGlyph * 3 + milkItemGlyph * 9 +
+            fireActionGlyph * 27 + milkActionGlyph * 81;
+
+        private void SpawnCircle(Vector3 position, Quaternion rotation)
+        {
+            activeCircle = Instantiate(ritualCirclePrefab, position, rotation);
+            bool fire = CurrentRitual == sacredFire;
+            activeCircle.Configure(mainGlyph, fire ? fireItemGlyph : milkItemGlyph,
+                fire ? fireActionGlyph : milkActionGlyph, CurrentRitual.RequiredCount);
+            activeCircle.ConfigureExecution(this, CurrentRitual, activeAnchor, fire);
+            activeCircle.NetworkObject.CheckObjectVisibility = CanSeeRitual;
+            activeCircle.NetworkObject.Spawn(destroyWithScene: true);
+        }
+
+        private bool CanSeeRitual(ulong clientId)
+        {
+            return networkManager.ConnectedClients.TryGetValue(clientId, out var client) &&
+                RitualCircle.IsField(client.PlayerObject);
+        }
+
+        internal void RefreshRitualVisibility(ulong clientId)
+        {
+            if (!networkManager.IsServer || activeCircle == null || !activeCircle.IsSpawned)
+                return;
+
+            if (clientId == NetworkManager.ServerClientId)
+            {
+                activeCircle.RefreshLocalVisibility();
+                return;
+            }
+
+            bool visible = activeCircle.NetworkObject.IsNetworkVisibleTo(clientId);
+            bool allowed = CanSeeRitual(clientId);
+            if (allowed && !visible)
+                activeCircle.NetworkObject.NetworkShow(clientId);
+            else if (!allowed && visible)
+                activeCircle.NetworkObject.NetworkHide(clientId);
+        }
+
+        private bool TryEnsureSupply(RitualDefinition ritual, Transform reservedAnchor)
+        {
+            if (networkManager == null || !networkManager.IsServer || networkManager.ShutdownInProgress)
+                return false;
+
+            int missing = ritual.RequiredCount;
+            foreach (NetworkObject item in spawnedItems)
+                if (item != null && item.IsSpawned && item.TryGetComponent(out WorldItem worldItem) &&
+                    worldItem.Data == ritual.RequiredItem)
+                    missing--;
+
+            if (missing <= 0)
+                return true;
+
+            SpawnEntry entry = Array.Find(items, candidate => candidate.item == ritual.RequiredItem);
+            if (entry == null)
+                return false;
+
+            BoxCollider box = entry.prefab.GetComponentInChildren<BoxCollider>();
+            if (box == null)
+                return false;
+
+            Physics.SyncTransforms();
+            var candidates = new List<ItemSpawnPoint>(spawnPoints);
+            var planned = new List<ItemSpawnPoint>();
+            while (candidates.Count > 0 && planned.Count < missing)
+            {
+                int index = UnityEngine.Random.Range(0, candidates.Count);
+                ItemSpawnPoint point = candidates[index];
+                candidates.RemoveAt(index);
+                if (point == null || !point.isActiveAndEnabled || point.StartingEquipment != null ||
+                    (reservedAnchor != null && Vector3.Distance(point.transform.position, reservedAnchor.position) <= 1.6f))
+                    continue;
+
+                try { CheckPlacement(entry.prefab, box, point); }
+                catch (InvalidOperationException) { continue; }
+
+                Bounds bounds = GetPlacementBounds(entry.prefab, box, point);
+                if (planned.Exists(other => GetPlacementBounds(entry.prefab, box, other).Intersects(bounds)))
+                    continue;
+
+                planned.Add(point);
+            }
+
+            if (planned.Count != missing)
+                return false;
+
+            foreach (ItemSpawnPoint point in planned)
+            {
+                WorldItem instance = Instantiate(entry.prefab, point.transform.position, point.transform.rotation);
+                instance.MarkReplacement(ritual == CurrentRitual);
+                spawnedItems.Add(instance.NetworkObject);
+                instance.NetworkObject.Spawn(destroyWithScene: true);
+            }
+
+            return true;
         }
 
         private static Bounds GetPlacementBounds(WorldItem prefab, BoxCollider collider, ItemSpawnPoint point)

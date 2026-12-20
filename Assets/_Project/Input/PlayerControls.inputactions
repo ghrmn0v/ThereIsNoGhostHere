@@ -69,7 +69,16 @@
                 {"name":"SelectPocket1","type":"Button","id":"69d61031-fc01-4902-aa27-0bc90c8a9150","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
                 {"name":"SelectPocket2","type":"Button","id":"89eea289-2f48-4ca7-ba22-1e4731b30444","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
                 {"name":"SelectPocket3","type":"Button","id":"6d19fdb1-3921-4222-9982-e948d2923cba","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
-                {"name":"ThrowPocketItem","type":"Button","id":"e004e52e-fddf-4170-948a-15d0880adc46","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0}
+                {"name":"ThrowPocketItem","type":"Button","id":"e004e52e-fddf-4170-948a-15d0880adc46","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"ProximityVoice","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000010","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"RadioVoice","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000020","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"Pause","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000030","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"DoorSecondary","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000150","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"DoorPrimary","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000140","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"AstralNext","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000130","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"AstralPrevious","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000120","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"SpectateNext","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000110","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0},
+                {"name":"SpectatePrevious","type":"Button","id":"a6e4b2ba-687f-4b45-bd98-800000000100","expectedControlType":"Button","processors":"","interactions":"","initialStateCheck":false,"priority":0}
             ],
             "bindings": [
                 {
@@ -185,7 +194,16 @@
                 {"name":"","id":"1e26eebe-63c0-41c8-909c-d101c56f262a","path":"<Keyboard>/1","interactions":"","processors":"","groups":"","action":"SelectPocket1","isComposite":false,"isPartOfComposite":false},
                 {"name":"","id":"0127ea29-c28c-4d3a-8c15-fa60bfd7963c","path":"<Keyboard>/2","interactions":"","processors":"","groups":"","action":"SelectPocket2","isComposite":false,"isPartOfComposite":false},
                 {"name":"","id":"fca87271-0613-47ca-9e0f-4bc98fc12f17","path":"<Keyboard>/3","interactions":"","processors":"","groups":"","action":"SelectPocket3","isComposite":false,"isPartOfComposite":false},
-                {"name":"","id":"9b68c3f8-64f7-4885-9a4f-4bba2d940afa","path":"<Keyboard>/q","interactions":"","processors":"","groups":"","action":"ThrowPocketItem","isComposite":false,"isPartOfComposite":false}
+                {"name":"","id":"9b68c3f8-64f7-4885-9a4f-4bba2d940afa","path":"<Keyboard>/q","interactions":"","processors":"","groups":"","action":"ThrowPocketItem","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000011","path":"<Keyboard>/b","interactions":"","processors":"","groups":"","action":"ProximityVoice","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000021","path":"<Keyboard>/v","interactions":"","processors":"","groups":"","action":"RadioVoice","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000031","path":"<Keyboard>/escape","interactions":"","processors":"","groups":"","action":"Pause","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000151","path":"<Keyboard>/space","interactions":"","processors":"","groups":"","action":"DoorSecondary","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000141","path":"<Keyboard>/e","interactions":"","processors":"","groups":"","action":"DoorPrimary","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000131","path":"<Keyboard>/upArrow","interactions":"","processors":"","groups":"","action":"AstralNext","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000121","path":"<Keyboard>/downArrow","interactions":"","processors":"","groups":"","action":"AstralPrevious","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000111","path":"<Keyboard>/rightArrow","interactions":"","processors":"","groups":"","action":"SpectateNext","isComposite":false,"isPartOfComposite":false},
+                {"name":"","id":"a6e4b2ba-687f-4b45-bd98-800000000101","path":"<Keyboard>/leftArrow","interactions":"","processors":"","groups":"","action":"SpectatePrevious","isComposite":false,"isPartOfComposite":false}
             ]
         }
     ],

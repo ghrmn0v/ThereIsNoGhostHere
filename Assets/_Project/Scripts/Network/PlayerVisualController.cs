@@ -11,6 +11,7 @@ namespace ThereIsNoGhostHere.Networking
             { Color.cyan, Color.yellow, Color.green, Color.magenta };
 
         private CharacterController _controller;
+        internal Renderer BodyRenderer => visualRenderer;
 
         private void Awake()
         {

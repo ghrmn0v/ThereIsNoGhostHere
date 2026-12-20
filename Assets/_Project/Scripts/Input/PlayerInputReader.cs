@@ -9,7 +9,20 @@ namespace ThereIsNoGhostHere.Input
         [SerializeField] private InputActionAsset controls;
 
         private InputActionAsset _runtimeControls;
+        public InputActionAsset Template => controls;
+        public InputActionAsset RuntimeControls => _runtimeControls;
+        public InputAction ProximityVoice { get; private set; }
+        public InputAction RadioVoice { get; private set; }
         private InputActionMap _playerMap;
+        private InputAction pause;
+        public bool PauseOpen { get; private set; }
+
+        public void SetPause(bool open)
+        {
+            if (PauseOpen && !open) _pauseClosedFrame = Time.frameCount;
+            PauseOpen = open;
+            NotifyCursorLocked();
+        }
 
         private InputAction _move;
         private InputAction _look;
@@ -24,8 +37,26 @@ namespace ThereIsNoGhostHere.Input
         private InputAction _throwPocketItem;
 
         private int _cursorLockFrame = -1;
+        private int _pauseClosedFrame = -1;
+
+        public bool ModalInputBlocked { get; private set; }
+        public bool RevivalInputBlocked { get; private set; }
+        public bool AnyModalInputBlocked => ModalInputBlocked || RevivalInputBlocked || PauseOpen;
+
+        public void SetRevivalInputBlocked(bool blocked)
+        {
+            RevivalInputBlocked = blocked;
+            NotifyCursorLocked();
+        }
+
+        public void SetModalInputBlocked(bool blocked)
+        {
+            ModalInputBlocked = blocked;
+            NotifyCursorLocked();
+        }
 
         public bool GameplayInputEnabled =>
+            !AnyModalInputBlocked &&
             isActiveAndEnabled &&
             Cursor.lockState == CursorLockMode.Locked &&
             Time.frameCount != _cursorLockFrame &&
@@ -38,7 +69,8 @@ namespace ThereIsNoGhostHere.Input
 
         public Vector2 Look =>
             GameplayInputEnabled
-                ? _look.ReadValue<Vector2>()
+                ? Vector2.Scale(_look.ReadValue<Vector2>(), new Vector2(1, LocalPlayerSettings.Current.invertY ? -1 : 1))
+                    * LocalPlayerSettings.Current.lookSpeed
                 : Vector2.zero;
 
         public bool CrouchHeld =>
@@ -48,6 +80,9 @@ namespace ThereIsNoGhostHere.Input
         public bool InteractPressed =>
             GameplayInputEnabled &&
             _interactPress.WasPressedThisFrame();
+
+        public bool GeneralInteractPressed =>
+            GameplayInputEnabled && _interactHold.WasPressedThisFrame();
 
         public bool ThrowInventoryPressed =>
             GameplayInputEnabled &&
@@ -68,8 +103,11 @@ namespace ThereIsNoGhostHere.Input
 
         public bool CursorUnlockPressed =>
             isActiveAndEnabled &&
-            Keyboard.current != null &&
-            Keyboard.current.escapeKey.wasPressedThisFrame;
+            // Resume already handled this press before PlayerLook.Update.
+            Time.frameCount != _pauseClosedFrame &&
+            pause != null && (pause.WasPressedThisFrame() || Keyboard.current?.escapeKey.wasPressedThisFrame == true);
+
+        public string Hint(string action) => _playerMap[action].GetBindingDisplayString(0);
 
         public bool CursorLockPressed =>
             isActiveAndEnabled &&
@@ -100,10 +138,14 @@ namespace ThereIsNoGhostHere.Input
             }
 
             _runtimeControls = Instantiate(controls);
+            LocalPlayerSettings.Current.Apply(_runtimeControls);
 
             _playerMap =
                 _runtimeControls.FindActionMap("Player", true);
 
+            pause = _playerMap.FindAction("Pause", true);
+            ProximityVoice = _playerMap.FindAction("ProximityVoice", true);
+            RadioVoice = _playerMap.FindAction("RadioVoice", true);
             _move = _playerMap.FindAction("Move", true);
             _look = _playerMap.FindAction("Look", true);
             _crouch = _playerMap.FindAction("Crouch", true);

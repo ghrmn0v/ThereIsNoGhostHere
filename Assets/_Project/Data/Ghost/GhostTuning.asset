@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0acb61931ca30f4aa58e9bbee7c02e6, type: 3}
+  m_Name: GhostTuning
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Ghosts.GhostTuning
+  patrolSpeed: 1.4
+  pursuitSpeed: 2.65
+  huntSpeed: 3.65
+  detectionRadius: 8
+  visionAngle: 120
+  proximityRadius: 1.2
+  attackDistance: 0.9
+  closeWarningSeconds: 0.75
+  phaseTwoPursuitChance: 0.15
+  phaseTwoApproachSeconds: 3
+  phaseTwoPursuitSeconds: 5
+  warningSeconds: 2
+  chaseSeconds: 14
+  cooldownSeconds: 10
+  observationSeconds: 1.25
+  appearanceInterval: 24
+  appearanceSeconds: 1.1
+  pathInterval: 0.35
+  cloneAttackDistance: 0.8
+  cloneWarningSeconds: 1.5
+  cloneStuckSeconds: 2

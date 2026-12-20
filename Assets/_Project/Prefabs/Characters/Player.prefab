@@ -164,7 +164,7 @@ Camera:
   m_Depth: 0
   m_CullingMask:
     serializedVersion: 2
-    m_Bits: 4294967295
+    m_Bits: 4294964223
   m_RenderingPath: -1
   m_TargetTexture: {fileID: 0}
   m_TargetDisplay: 0
@@ -248,6 +248,11 @@ GameObject:
   - component: {fileID: 8325382679350156167}
   - component: {fileID: 427266565484187311}
   - component: {fileID: 3283453968824091260}
+  - component: {fileID: 2597582828826412774}
+  - component: {fileID: 4615438795236144201}
+  - component: {fileID: 1420066470424042820}
+  - component: {fileID: 7340700672151130122}
+  - component: {fileID: 5402337060373676204}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -505,6 +510,84 @@ MonoBehaviour:
   heldItemRenderer: {fileID: 1731895213612137192}
   releaseDistance: 0.9
   throwCooldown: 0.3
+  pocketIcons:
+  - {fileID: 21300000, guid: 113210e87f5540b45be904df0cd9218c, type: 3}
+  - {fileID: 21300000, guid: eb5df0e5366fc8b438467399687c7a15, type: 3}
+  - {fileID: 21300000, guid: 5b56fbdca871ae343bd356938d0918df, type: 3}
+--- !u!114 &2597582828826412774
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 487a286a396971b4ca81cda5484ae4f5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Kam.BookReadingSession
+  ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &4615438795236144201
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5e798649eacc274e8afb465290c9a35, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Kam.AstralSession
+  ShowTopMostFoldoutHeaderGroup: 1
+  duration: 30
+  detectionSeconds: 4
+  reactDuringCloneVerification: 0
+--- !u!114 &1420066470424042820
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6d7d986d85baff34d842fe9590624b8f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Player.MedkitRevival
+  ShowTopMostFoldoutHeaderGroup: 1
+  sweepSeconds: 2.4
+  successZoneWidth: 0.2
+  consecutiveHitsRequired: 1
+  timingToleranceSeconds: 0.09
+--- !u!114 &7340700672151130122
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 63b2e28a4be63f54caede6255c0a30f9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Player.SpectatorController
+  ShowTopMostFoldoutHeaderGroup: 1
+  playerCamera: {fileID: 780002222782243629}
+  pitchFollowSpeed: 18
+--- !u!114 &5402337060373676204
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1909509679103441991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bc71152273a7ecf479868deb18ae883c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThereIsNoGhostHere.Networking.PlayerVoice
+  ShowTopMostFoldoutHeaderGroup: 1
 --- !u!1 &4412849436444162238
 GameObject:
   m_ObjectHideFlags: 0
